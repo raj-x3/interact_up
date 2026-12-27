@@ -3,6 +3,9 @@ import bcrypt from 'bcryptjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { tx, type DB } from './db';
 import { diskStorage, imageExt, newName, rawImage } from './uploads';
+import { createSupabaseStorage, getSupabaseConfig, type BucketKind } from './storage';
+import { checkPgHealth } from './pg/db';
+import type { Pool } from 'pg';
 import { announcementRoutes } from './announcements';
 import { eventRoutes } from './events';
 import { sectionRoutes } from './sections';
@@ -36,7 +39,7 @@ const webUrl = (v: unknown) => {
   return s;
 };
 
-export function createApp(db: DB, { secure = false, uploadDir = 'data/uploads', emailProvider, speakEvaluator }: { secure?: boolean; uploadDir?: string; emailProvider?: EmailProvider; speakEvaluator?: SpeakEvaluator } = {}) {
+export function createApp(db: DB, { secure = false, uploadDir = 'data/uploads', emailProvider, speakEvaluator, pgPool = null }: { secure?: boolean; uploadDir?: string; emailProvider?: EmailProvider; speakEvaluator?: SpeakEvaluator; pgPool?: Pool | null } = {}) {
   const app = express();
   app.use(express.json({ limit: '50kb' }));
   const run = (sql: string, ...a: (string | number | null)[]) => db.prepare(sql).run(...a);
@@ -44,6 +47,8 @@ export function createApp(db: DB, { secure = false, uploadDir = 'data/uploads', 
   const one = (sql: string, ...a: (string | number | null)[]) => db.prepare(sql).get(...a) as any;
 
   const files = diskStorage(uploadDir);
+  const supaCfg = getSupabaseConfig();
+  const supaStorage = supaCfg ? createSupabaseStorage(supaCfg) : null;
   app.use('/api/images', files.serve());
   // Cross-site forms cannot send JSON, which blocks CSRF alongside SameSite.
   app.use('/api', (req, _res, next) => next(req.method === 'GET' || req.is('application/json') || (req.path === '/uploads' && req.is('image/*')) || req.headers['content-type'] === 'application/json' ? undefined : new Fail(415, 'Send JSON.')));
@@ -103,11 +108,19 @@ export function createApp(db: DB, { secure = false, uploadDir = 'data/uploads', 
   app.use('/api', securityRoutes(db, auth, limit, (req) => { const t = token(req); return t ? sha(t) : null; }, emailProvider));
 
   const shape = (r: any) => ({ ...JSON.parse(r.data), verification: r.verification, source: r.source, deadline: r.deadline ?? undefined });
-  app.get('/api/health', (_req, res) => {
+  app.get('/api/health', async (_req, res) => {
     try {
       const ok = db.prepare('SELECT 1 AS ok').get() as { ok: number };
       const ver = db.prepare('PRAGMA user_version').get() as { user_version: number };
-      res.status(ok?.ok === 1 ? 200 : 503).json({ ok: ok?.ok === 1, schemaVersion: ver.user_version });
+      const pg = await checkPgHealth(pgPool);
+      const healthy = ok?.ok === 1 && (!pg.configured || pg.connected);
+      res.status(healthy ? 200 : 503).json({
+        ok: healthy,
+        schemaVersion: ver.user_version,
+        storage: supaStorage ? 'supabase' : 'local',
+        runtimeDatabase: pg.connected ? 'sqlite+postgres-verified' : 'sqlite',
+        postgres: pg.configured ? (pg.connected ? { connected: true, tables: pg.tableCount } : { connected: false }) : { configured: false },
+      });
     } catch {
       res.status(503).json({ ok: false });
     }
@@ -178,16 +191,41 @@ export function createApp(db: DB, { secure = false, uploadDir = 'data/uploads', 
     try {
       const ext = Buffer.isBuffer(req.body) && imageExt(req.body);
       if (!ext) throw new Fail(415, 'Upload a PNG, JPEG or WebP image up to 2 MB.');
+      const bucketParam = String(req.query.bucket ?? 'posters');
+      const allowedBuckets: BucketKind[] = ['posters', 'organizations', 'evidence', 'committee'];
+      const bucket: BucketKind = allowedBuckets.includes(bucketParam as BucketKind) ? (bucketParam as BucketKind) : 'posters';
+      if (supaStorage) {
+        const uploaded = await supaStorage.uploadImage(bucket, req.body, res.locals.user.id);
+        const ref = `${uploaded.bucket}/${uploaded.path}`;
+        run('INSERT INTO uploads VALUES(?,?)', ref, res.locals.user.id);
+        res.status(201).json({ url: uploaded.url, bucket: uploaded.bucket, path: uploaded.path, storage: 'supabase' });
+        return;
+      }
       const name = newName(ext);
       await files.put(name, req.body);
       run('INSERT INTO uploads VALUES(?,?)', name, res.locals.user.id);
-      res.status(201).json({ url: `/api/images/${name}` });
+      res.status(201).json({ url: `/api/images/${name}`, storage: 'local' });
+    } catch (e) { next(e); }
+  });
+  app.post('/api/storage/signed-url', auth('admin'), async (req, res, next) => {
+    try {
+      if (!supaStorage) throw new Fail(503, 'Supabase Storage is not configured.');
+      const bucket = req.body?.bucket === 'committee' ? 'committee' : 'evidence';
+      const objectPath = text(req.body?.path, 'path', 300);
+      const signedUrl = await supaStorage.createSignedUrl(bucket, objectPath, 300);
+      res.json({ signedUrl, expiresIn: 300 });
     } catch (e) { next(e); }
   });
   // Only images this user uploaded can be attached.
   const ownImage = (v: unknown, userId: number) => {
     if (!v) return '';
-    const name = text(v, 'image').replace('/api/images/', '');
+    const raw = text(v, 'image', 500);
+    if (supaCfg && raw.startsWith(`${supaCfg.url}/storage/v1/object/public/`)) {
+      const ref = raw.slice(`${supaCfg.url}/storage/v1/object/public/`.length);
+      if (!one('SELECT 1 FROM uploads WHERE name=? AND user_id=?', ref, userId)) throw new Fail(400, 'Unknown image.');
+      return raw;
+    }
+    const name = raw.replace('/api/images/', '');
     if (!one('SELECT 1 FROM uploads WHERE name=? AND user_id=?', name, userId)) throw new Fail(400, 'Unknown image.');
     return `/api/images/${name}`;
   };
