@@ -1,6 +1,6 @@
 import { Router, type RequestHandler } from 'express';
 import { GoogleGenAI } from '@google/genai';
-import type { DB } from './db';
+import type { AsyncDB } from './pg/runtime';
 
 export const MIGRATION_10_SPEAK = `
 CREATE TABLE speak_sessions(
@@ -58,13 +58,7 @@ export function validateSpeakFeedback(raw: unknown): SpeakFeedbackResult | null 
     if (!Number.isInteger(score) || score < 0 || score > def.maxPoints) return null;
     const evidence = typeof match.evidence === 'string' && match.evidence.trim() ? match.evidence.trim().slice(0, 400) : '';
     if (!evidence) return null;
-    validated.push({
-      key: def.key,
-      label: def.label,
-      score,
-      maxPoints: def.maxPoints,
-      evidence,
-    });
+    validated.push({ key: def.key, label: def.label, score, maxPoints: def.maxPoints, evidence });
     total += score;
   }
 
@@ -146,7 +140,7 @@ Measured filler count: ${input.fillerCount}`;
 }
 
 export function speakRoutes(
-  db: DB,
+  db: AsyncDB,
   auth: (...r: ('admin')[]) => RequestHandler,
   evaluator: SpeakEvaluator = evaluateWithGemini,
 ) {
@@ -166,38 +160,48 @@ export function speakRoutes(
     });
   });
 
-  r.get('/speak/sessions', auth(), (_req, res) => {
-    const rows = db.prepare('SELECT id, prompt, duration_seconds, transcript, metrics_json, created_at FROM speak_sessions WHERE user_id=? ORDER BY id DESC LIMIT 50').all(res.locals.user.id) as any[];
-    res.json(rows.map((x) => ({ ...x, metrics: JSON.parse(x.metrics_json) })));
+  r.get('/speak/sessions', auth(), async (_req, res, next) => {
+    try {
+      const rows = await db.all('SELECT id, prompt, duration_seconds, transcript, metrics_json, created_at FROM speak_sessions WHERE user_id=? ORDER BY id DESC LIMIT 50', res.locals.user.id);
+      res.json(rows.map((x) => ({ ...x, metrics: JSON.parse(x.metrics_json) })));
+    } catch (e) { next(e); }
   });
 
-  r.post('/speak/sessions', auth(), (req, res) => {
-    const b = req.body ?? {};
-    if (b.consent !== true) {
-      res.status(400).json({ error: 'Explicit consent is required before saving a session.' });
-      return;
-    }
-    const prompt = typeof b.prompt === 'string' ? b.prompt.trim().slice(0, 400) : '';
-    const transcript = typeof b.transcript === 'string' ? b.transcript.trim().slice(0, 6000) : '';
-    const duration = Number(b.duration_seconds ?? 0);
-    if (!prompt || !Number.isFinite(duration) || duration < 0 || duration > 60) {
-      res.status(400).json({ error: 'Invalid session prompt or duration.' });
-      return;
-    }
-    const metricsJson = JSON.stringify(b.metrics && typeof b.metrics === 'object' ? b.metrics : {});
-    const id = Number(db.prepare(`INSERT INTO speak_sessions(user_id,prompt,duration_seconds,transcript,metrics_json,consent_given)
-      VALUES(?,?,?,?,?,1)`).run(res.locals.user.id, prompt, Math.round(duration), transcript, metricsJson).lastInsertRowid);
-    res.status(201).json({ id });
+  r.post('/speak/sessions', auth(), async (req, res, next) => {
+    try {
+      const b = req.body ?? {};
+      if (b.consent !== true) {
+        res.status(400).json({ error: 'Explicit consent is required before saving a session.' });
+        return;
+      }
+      const prompt = typeof b.prompt === 'string' ? b.prompt.trim().slice(0, 400) : '';
+      const transcript = typeof b.transcript === 'string' ? b.transcript.trim().slice(0, 6000) : '';
+      const duration = Number(b.duration_seconds ?? 0);
+      if (!prompt || !Number.isFinite(duration) || duration < 0 || duration > 60) {
+        res.status(400).json({ error: 'Invalid session prompt or duration.' });
+        return;
+      }
+      const metricsJson = JSON.stringify(b.metrics && typeof b.metrics === 'object' ? b.metrics : {});
+      const id = (await db.run(
+        `INSERT INTO speak_sessions(user_id,prompt,duration_seconds,transcript,metrics_json,consent_given) VALUES(?,?,?,?,?,1)`,
+        res.locals.user.id, prompt, Math.round(duration), transcript, metricsJson,
+      )).lastInsertRowid;
+      res.status(201).json({ id });
+    } catch (e) { next(e); }
   });
 
-  r.delete('/speak/sessions/:id', auth(), (req, res) => {
-    const done = db.prepare('DELETE FROM speak_sessions WHERE id=? AND user_id=?').run(Number(req.params.id), res.locals.user.id);
-    res.status(done.changes ? 200 : 404).json(done.changes ? { ok: true } : { error: 'Session not found.' });
+  r.delete('/speak/sessions/:id', auth(), async (req, res, next) => {
+    try {
+      const done = await db.run('DELETE FROM speak_sessions WHERE id=? AND user_id=?', Number(req.params.id), res.locals.user.id);
+      res.status(done.changes ? 200 : 404).json(done.changes ? { ok: true } : { error: 'Session not found.' });
+    } catch (e) { next(e); }
   });
 
-  r.delete('/speak/sessions', auth(), (_req, res) => {
-    db.prepare('DELETE FROM speak_sessions WHERE user_id=?').run(res.locals.user.id);
-    res.json({ ok: true });
+  r.delete('/speak/sessions', auth(), async (_req, res, next) => {
+    try {
+      await db.run('DELETE FROM speak_sessions WHERE user_id=?', res.locals.user.id);
+      res.json({ ok: true });
+    } catch (e) { next(e); }
   });
 
   r.post('/speak/analyze', auth(), async (req, res) => {
