@@ -1,0 +1,33 @@
+# InteractUp — Render Docker Blueprint (Single Instance + Persistent Disk)
+# IMPORTANT: SQLite requires exactly ONE instance with a persistent disk.
+# Render persistent disks do not support zero-downtime deploys or horizontal scaling.
+services:
+  - type: web
+    name: interactup
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    region: singapore
+    plan: starter
+    numInstances: 1
+    healthCheckPath: /api/health
+    disk:
+      name: interactup-data
+      mountPath: /var/lib/interactup
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_PATH
+        value: /var/lib/interactup/interactup.db
+      - key: UPLOAD_DIR
+        value: /var/lib/interactup/uploads
+      - key: APP_URL
+        sync: false # Set to the public HTTPS URL of this Render service
+      - key: RESEND_API_KEY
+        sync: false # Set rotated Resend key in Render encrypted secrets
+      - key: EMAIL_FROM
+        sync: false # Set Resend-verified sender address/domain
+      - key: GEMINI_API_KEY
+        sync: false # Set rotated Gemini key in Render encrypted secrets
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash

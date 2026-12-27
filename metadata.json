@@ -1,0 +1,6 @@
+{
+  "name": "InteractUp — Beyond Potential",
+  "description": "A digital ecosystem where students discover opportunities, develop communication and leadership skills, experience real-world field projects, and connect with global communities.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
