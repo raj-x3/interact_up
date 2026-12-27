@@ -28,6 +28,7 @@ import {
   SequentialPosterCard,
   type SequentialPosterCardHandle,
 } from './posters/SequentialPosterCard';
+import { VolumetricClouds } from './atmosphere/VolumetricClouds';
 
 const TRAIL_SEGMENTS = 28;
 const PARTICLE_COUNT = 26;
@@ -941,6 +942,7 @@ export function PaperPlanesJourney() {
           className="pointer-events-none absolute inset-0 opacity-60"
           style={{ backgroundImage: PAPER_GRAIN_DATA_URI }}
         />
+        <VolumetricClouds variant="hero" className="z-[2]" />
 
         {!webglReady && (
           <svg

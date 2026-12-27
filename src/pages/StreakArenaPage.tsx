@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../services/api';
 import { useApi } from '../services/opportunities';
 import { useUserData } from '../services/userData';
+import { VolumetricClouds } from '../components/atmosphere/VolumetricClouds';
 import './matches.css';
 
 const COMMON_TIMEZONES = ['UTC', 'Asia/Kolkata', 'America/New_York', 'America/Los_Angeles', 'Europe/London', 'Asia/Singapore', 'Australia/Sydney'];
@@ -133,7 +134,11 @@ export function StreakArenaPage() {
   const activeRank = me.data && overview.data ? overview.data.standings.findIndex((s) => s.user_id === user?.id) + 1 : 0;
 
   return (
-    <div className="mx" style={{ maxWidth: 960 }} data-no-motion>
+    <div className="relative overflow-x-clip" data-no-motion>
+      <div className="pointer-events-none fixed inset-x-0 top-16 h-[42vh] -z-0 opacity-80">
+        <VolumetricClouds variant="subtle" parallax={false} />
+      </div>
+      <div className="mx relative z-10" style={{ maxWidth: 960 }} data-no-motion>
       <p className="text-xs uppercase tracking-[0.14em] text-[#5C6677]">Official V1 Competition</p>
       <h1 className="font-display">Streak Arena</h1>
       <p className="mt-2 text-[#334155]">
@@ -473,6 +478,7 @@ export function StreakArenaPage() {
           )}
         </section>
       )}
+      </div>
     </div>
   );
 }

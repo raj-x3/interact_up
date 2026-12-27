@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useApi } from '../services/opportunities';
+import { VolumetricClouds } from '../components/atmosphere/VolumetricClouds';
 import './matches.css';
 
 type PublicMember = {
@@ -14,7 +15,11 @@ export function CommitteeDirectoryPage() {
   const { data, loading, error } = useApi<PublicMember[]>('/committee/v1/directory', []);
 
   return (
-    <div className="mx" style={{ maxWidth: 920 }} data-no-motion>
+    <div className="relative overflow-x-clip" data-no-motion>
+      <div className="pointer-events-none fixed inset-x-0 top-16 h-[42vh] -z-0 opacity-75">
+        <VolumetricClouds variant="subtle" parallax={false} />
+      </div>
+      <div className="mx relative z-10" style={{ maxWidth: 920 }} data-no-motion>
       <p className="text-xs uppercase tracking-[0.14em] text-[#5C6677]">Public Directory</p>
       <h1 className="font-display">National Core Committee</h1>
       <p className="mt-2 text-[#334155]">
@@ -49,6 +54,7 @@ export function CommitteeDirectoryPage() {
           ))}
         </div>
       )}
+      </div>
     </div>
   );
 }

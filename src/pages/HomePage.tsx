@@ -1,4 +1,5 @@
 import { MosaicFinale } from '../components/sections/MosaicFinale';
+import { MistTransition } from '../components/atmosphere/VolumetricClouds';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
@@ -253,6 +254,8 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      <MistTransition from="#f3efe8" to="#faf8f4" />
 
       {/* ================================================================= */}
       {/* SECTIONS 03 → 11 — ONE CONTINUOUS DESIGNER FLIGHT ROUTE           */}
