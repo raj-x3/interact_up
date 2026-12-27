@@ -1,33 +1,32 @@
-# InteractUp — Render Docker Blueprint (Single Instance + Persistent Disk)
-# IMPORTANT: SQLite requires exactly ONE instance with a persistent disk.
-# Render persistent disks do not support zero-downtime deploys or horizontal scaling.
+# InteractUp — Render Free Tier Blueprint ($0/month)
+# NO paid Starter compute. NO persistent disk.
+# Persistent database and file uploads use Supabase Free (PostgreSQL + Storage).
+# Note: Free web services spin down after 15 minutes of inactivity (~30-60s cold start).
 services:
   - type: web
     name: interactup
     runtime: docker
     dockerfilePath: ./Dockerfile
     region: singapore
-    plan: starter
+    plan: free
     numInstances: 1
     healthCheckPath: /api/health
-    disk:
-      name: interactup-data
-      mountPath: /var/lib/interactup
-      sizeGB: 1
     envVars:
       - key: NODE_ENV
         value: production
-      - key: DATABASE_PATH
-        value: /var/lib/interactup/interactup.db
-      - key: UPLOAD_DIR
-        value: /var/lib/interactup/uploads
       - key: APP_URL
-        sync: false # Set to the public HTTPS URL of this Render service
+        sync: false # Set to https://<your-service>.onrender.com
+      - key: DATABASE_URL
+        sync: false # Supabase PostgreSQL connection string (Transaction/Session Pooler)
+      - key: SUPABASE_URL
+        sync: false # https://<project-ref>.supabase.co
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false # Server-side only; NEVER expose to frontend
       - key: RESEND_API_KEY
-        sync: false # Set rotated Resend key in Render encrypted secrets
+        sync: false # Resend free tier API key
       - key: EMAIL_FROM
-        sync: false # Set Resend-verified sender address/domain
+        sync: false # Resend-verified sender address
       - key: GEMINI_API_KEY
-        sync: false # Set rotated Gemini key in Render encrypted secrets
+        sync: false # Gemini free-tier API key
       - key: GEMINI_MODEL
         value: gemini-2.5-flash
